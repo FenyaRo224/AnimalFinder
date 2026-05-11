@@ -1,12 +1,12 @@
-﻿using System;
+﻿using AnimalFinder.Models;
+using Supabase.Gotrue;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Supabase.Gotrue;
-using AnimalFinder.Models;
 
 namespace AnimalFinder.Services
 {
@@ -16,7 +16,6 @@ namespace AnimalFinder.Services
         private readonly UserService _userService = new UserService();
         private readonly StorageService _storage = new StorageService();
 
-        // Файл для временного хранения данных регистрации до подтверждения email
         private static string PendingFilePath =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnimalFinder", "pending_profiles.json");
 
@@ -36,10 +35,9 @@ namespace AnimalFinder.Services
                 if (session?.User == null)
                 {
                     MessageBox.Show("Регистрация не завершилась: сервер не вернул пользователя.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    return false; // ← было
+                    return false;
                 }
 
-                // Сохраняем данные локально до подтверждения email
                 SavePendingProfile(new PendingProfile(
                     email.Trim().ToLowerInvariant(),
                     displayName?.Trim() ?? "",
@@ -48,21 +46,16 @@ namespace AnimalFinder.Services
                 ));
 
                 MessageBox.Show(
-                    "Аккаунт создан! Проверьте почту и подтвердите email.\n\nПосле подтверждения войдите в приложение — ваш профиль (имя, телефон, фото) будет автоматически загружен.",
+                    "Аккаунт создан! Проверьте почту и подтвердите email.\n\nПосле подтверждения войдите — профиль будет загружен.",
                     "Регистрация успешна",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
 
-                return true; // ← успех
+                return true;
             }
             catch (Exception ex)
             {
-                // === ТВОЙ СТАРЫЙ ОБРАБОТЧИК ОШИБОК (вставь сюда весь свой код из catch, который был раньше) ===
-                // (всё, что у тебя было: логирование, парсинг ошибок, MessageBox и т.д.)
-                // Я вставлю минимальную рабочую версию, но ты можешь вернуть свой красивый обработчик
-
                 System.Diagnostics.Debug.WriteLine("Register error: " + ex.ToString());
-
                 string message = ex.Message.ToLowerInvariant();
                 if (message.Contains("already") || message.Contains("duplicate"))
                     MessageBox.Show("Этот email уже зарегистрирован.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -71,7 +64,7 @@ namespace AnimalFinder.Services
                 else
                     MessageBox.Show("Ошибка регистрации. Проверьте интернет и данные.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
 
-                return false; // ← ЭТО САМОЕ ВАЖНОЕ! Добавь в конец catch!
+                return false;
             }
         }
 
@@ -87,12 +80,10 @@ namespace AnimalFinder.Services
                 }
 
                 var userId = session.User.Id;
-
-                // ВОТ ГЛАВНОЕ ИСПРАВЛЕНИЕ:
-                // Берём email ПРЯМО из Supabase — он точно в том же виде, как был при регистрации!
                 var emailFromSupabase = session.User.Email?.Trim().ToLowerInvariant() ?? "";
 
-                await EnsureProfileFromPendingAsync(emailFromSupabase, userId);
+                // Переносим данные из pending в profiles при первом входе
+                await UpdateProfileFromPendingAsync(userId, emailFromSupabase);
 
                 return true;
             }
@@ -106,17 +97,13 @@ namespace AnimalFinder.Services
 
         private void SavePendingProfile(PendingProfile p)
         {
-            MessageBox.Show($"Сохраняю pending для: {p.Email}\nИмя: {p.DisplayName}\nПуть: {PendingFilePath}");
             try
             {
-                // Жёстко задаём путь — больше никаких ??
                 var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnimalFinder");
-                Directory.CreateDirectory(folder); // создаём папку, если нет
-
+                Directory.CreateDirectory(folder);
                 var filePath = Path.Combine(folder, "pending_profiles.json");
 
                 Dictionary<string, PendingProfile> map = new();
-
                 if (File.Exists(filePath))
                 {
                     var json = File.ReadAllText(filePath);
@@ -128,13 +115,10 @@ namespace AnimalFinder.Services
 
                 var jsonToWrite = JsonSerializer.Serialize(map, new JsonSerializerOptions { WriteIndented = true });
                 File.WriteAllText(filePath, jsonToWrite);
-
-                System.Diagnostics.Debug.WriteLine($"Pending profile saved for {p.Email} → {filePath}");
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine("CRITICAL: SavePendingProfile FAILED: " + ex.ToString());
-                MessageBox.Show("Не удалось сохранить временные данные профиля. Проверьте права доступа.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                System.Diagnostics.Debug.WriteLine("SavePendingProfile error: " + ex);
             }
         }
 
@@ -149,17 +133,14 @@ namespace AnimalFinder.Services
 
                 var map = JsonSerializer.Deserialize<Dictionary<string, PendingProfile>>(json) ?? new();
 
-                // ИЩЕМ ПО НОРМАЛИЗОВАННОМУ КЛЮЧУ — вот и всё!
                 var normalizedKey = email.Trim().ToLowerInvariant();
 
                 if (!map.TryGetValue(normalizedKey, out var profile))
                     return null;
 
-                // Удаляем запись
                 map.Remove(normalizedKey);
                 File.WriteAllText(PendingFilePath, JsonSerializer.Serialize(map));
 
-                System.Diagnostics.Debug.WriteLine($"Pending профиль найден и удалён: {normalizedKey}");
                 return profile;
             }
             catch (Exception ex)
@@ -169,52 +150,49 @@ namespace AnimalFinder.Services
             }
         }
 
-        private async Task EnsureProfileFromPendingAsync(string email, string userId)
+        private async Task UpdateProfileFromPendingAsync(string userId, string email)
         {
-            if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(userId)) return;
-
             var pending = PopPendingProfile(email);
             if (pending == null)
             {
+                System.Diagnostics.Debug.WriteLine("Нет pending данных для email: " + email);
                 return;
             }
 
-            string avatarUrl = "";
+            string avatarUrl = null;
 
             if (!string.IsNullOrEmpty(pending.LocalPhotoPath) && File.Exists(pending.LocalPhotoPath))
             {
-                var ext = Path.GetExtension(pending.LocalPhotoPath);
-                var fileName = $"photos/{userId}{ext}";
                 try
                 {
-                    var url = await _storage.UploadFileAsync(pending.LocalPhotoPath, "photos", fileName);
-                    if (!string.IsNullOrEmpty(url))
-                        avatarUrl = url;
+                    var ext = Path.GetExtension(pending.LocalPhotoPath);
+                    var fileName = $"avatars/{userId}{ext}";
+                    avatarUrl = await _storage.UploadFileAsync(pending.LocalPhotoPath, "photos", fileName);
+                    System.Diagnostics.Debug.WriteLine("Аватар загружен: " + avatarUrl);
                 }
                 catch (Exception ex)
                 {
-                    System.Diagnostics.Debug.WriteLine("Avatar upload from pending failed: " + ex);
+                    System.Diagnostics.Debug.WriteLine("Ошибка загрузки аватара: " + ex.Message);
                 }
             }
 
-            var user = new AnimalFinder.Models.User
+            var profileUpdate = new AnimalFinder.Models.User
             {
                 Id = userId,
-                Email = email,
                 DisplayName = pending.DisplayName,
                 Phone = pending.Phone,
                 AvatarUrl = avatarUrl
             };
 
-            var ok = await _userService.UpsertAsync(user);
+            var success = await _userService.UpsertAsync(profileUpdate);
 
-            if (ok)
+            if (success)
             {
-                System.Diagnostics.Debug.WriteLine($"Профиль успешно создан/обновлён для пользователя {userId}");
+                System.Diagnostics.Debug.WriteLine($"Профиль обновлён для {userId}: имя={pending.DisplayName}, телефон={pending.Phone}, аватар={avatarUrl}");
             }
             else
             {
-                System.Diagnostics.Debug.WriteLine($"ОШИБКА: не удалось сохранить профиль для пользователя {userId}");
+                System.Diagnostics.Debug.WriteLine($"Ошибка обновления профиля для {userId}");
             }
         }
 

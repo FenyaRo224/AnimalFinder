@@ -1,27 +1,35 @@
 ﻿using Supabase;
+using System;
+using System.Configuration;          // ← обязательно добавь этот using
 using System.Threading.Tasks;
 
 public class SupabaseClientService
 {
     private static SupabaseClientService _instance;
     public static SupabaseClientService Instance => _instance ??= new SupabaseClientService();
-
     private Client _client;
-
     private SupabaseClientService() { }
 
     public async Task Initialize()
     {
+        // Читаем из App.config
+        var url = ConfigurationManager.AppSettings["SupabaseUrl"];
+        var key = ConfigurationManager.AppSettings["SupabaseAnonKey"];
+
+        // Проверяем, что значения не пустые
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(key))
+        {
+            throw new InvalidOperationException(
+                "Не найдены SupabaseUrl или SupabaseAnonKey в файле App.config. " +
+                "Добавьте их в раздел <appSettings>.");
+        }
+
         var options = new SupabaseOptions
         {
             AutoConnectRealtime = false
         };
 
-        _client = new Client(
-            "https://wrblxjagrowujhcqmtxq.supabase.co",
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndyYmx4amFncm93dWpoY3FtdHhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM3MTQxNTYsImV4cCI6MjA3OTI5MDE1Nn0.yo-LN-ZN_vS3ZT3aO5gYzP2U6YqKHiy0Awub8668mXg",
-            options);
-
+        _client = new Client(url, key, options);
         await _client.InitializeAsync();
     }
 

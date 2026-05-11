@@ -1,11 +1,13 @@
 ﻿using System;
 using System.Windows.Forms;
 using AnimalFinder.Services;
+using System.Configuration;
 
 namespace AnimalFinder
 {
     internal static class Program
     {
+
         [STAThread]
         static void Main()
         {

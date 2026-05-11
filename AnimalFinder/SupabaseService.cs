@@ -9,8 +9,8 @@ namespace AnimalFinder.Services
         public static async Task InitializeAsync()
         {
             Client = new Supabase.Client(
-                "https://wrblxjagrowujhcqmtxq.supabase.co",
-                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndyYmx4amFncm93dWpoY3FtdHhxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjM3MTQxNTYsImV4cCI6MjA3OTI5MDE1Nn0.yo-LN-ZN_vS3ZT3aO5gYzP2U6YqKHiy0Awub8668mXg",
+                "https://htusuxsjxxsudzxwjnvt.supabase.co",
+                "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh0dXN1eHNqeHhzdWR6eHdqbnZ0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjYxNjc5MjcsImV4cCI6MjA4MTc0MzkyN30.pBVCYJIGIYq71vQmBjxCrAYEOS8oqrphd16xCtTdABA",
                 new SupabaseOptions
                 {
                     AutoConnectRealtime = false,
